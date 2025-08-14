@@ -1,0 +1,189 @@
+envelope-tool/
+├─ pages/
+│   ├─ _app.tsx
+│   ├─ index.tsx
+│   └─ login.tsx
+├─ components/
+│   └─ AddressForm.tsx
+├─ utils/
+│   ├─ supabaseClient.ts
+│   └─ generatePdf.ts
+├─ styles/
+│   └─ globals.css
+├─ package.json
+├─ tsconfig.json
+└─ next.config.js
+import '../styles/globals.css'
+import type { AppProps } from 'next/app'
+import { useEffect, useState } from 'react'
+import { supabase } from '../utils/supabaseClient'
+
+export default function App({ Component, pageProps }: AppProps) {
+  const [session, setSession] = useState<any>(null)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session)
+    })
+  }, [])
+
+  return <Component {...pageProps} session={session} />
+}
+import { useState } from "react";
+import { supabase } from "../utils/supabaseClient";
+import { useRouter } from "next/router";
+
+export default function Login() {
+  const [email, setEmail] = useState("");
+  const router = useRouter();
+
+  const handleLogin = async () => {
+    const { error } = await supabase.auth.signInWithOtp({ email });
+    if (error) alert(error.message);
+    else alert("Check je email voor de login link!");
+  };
+
+  return (
+    <div style={{ padding: "2rem" }}>
+      <h1>Login</h1>
+      <input
+        type="email"
+        placeholder="Email"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+      <button onClick={handleLogin}>Verstuur login link</button>
+    </div>
+  );
+}
+import { useState, useEffect } from "react";
+import AddressForm from "../components/AddressForm";
+import { generatePdf } from "../utils/generatePdf";
+import { supabase } from "../utils/supabaseClient";
+import { useRouter } from "next/router";
+
+export default function Home({ session }: any) {
+  const router = useRouter();
+  const [addresses, setAddresses] = useState<string[]>([]);
+  const [envelopeSize, setEnvelopeSize] = useState<"20x14.5" | "15.5x15.5">("20x14.5");
+
+  useEffect(() => {
+    if (!session) router.push("/login");
+  }, [session]);
+
+  const addAddress = async (address: string) => {
+    setAddresses([...addresses, address]);
+    if (session) {
+      await supabase.from("addresses").insert([{ user_id: session.user.id, address }]);
+    }
+  };
+
+  const handleGeneratePdf = () => {
+    generatePdf(addresses, envelopeSize);
+  };
+
+  if (!session) return <p>Loading...</p>;
+
+  return (
+    <div style={{ padding: "2rem" }}>
+      <h1>Envelope Tool</h1>
+      <AddressForm addAddress={addAddress} />
+
+      <div style={{ margin: "1rem 0" }}>
+        <label>
+          Kies formaat:
+          <select
+            value={envelopeSize}
+            onChange={(e) => setEnvelopeSize(e.target.value as any)}
+            style={{ marginLeft: "0.5rem" }}
+          >
+            <option value="20x14.5">20 × 14,5 cm</option>
+            <option value="15.5x15.5">15,5 × 15,5 cm</option>
+          </select>
+        </label>
+      </div>
+
+      <h2>Adressen:</h2>
+      <ul>
+        {addresses.map((addr, i) => (
+          <li key={i}>{addr}</li>
+        ))}
+      </ul>
+
+      {addresses.length > 0 && (
+        <button onClick={handleGeneratePdf}>Genereer PDF</button>
+      )}
+    </div>
+  );
+}
+import { useState } from "react";
+
+export default function AddressForm({ addAddress }: { addAddress: (addr: string) => void }) {
+  const [address, setAddress] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (address.trim() !== "") {
+      addAddress(address);
+      setAddress("");
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input
+        type="text"
+        placeholder="Voer adres in"
+        value={address}
+        onChange={(e) => setAddress(e.target.value)}
+      />
+      <button type="submit">Toevoegen</button>
+    </form>
+  );
+}
+import { createClient } from "@supabase/supabase-js";
+
+export const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+import jsPDF from "jspdf";
+
+export const generatePdf = (addresses: string[], size: string) => {
+  const doc = new jsPDF();
+  addresses.forEach((addr, i) => {
+    doc.text(addr, 105, 140); // voorbeeldpositie, midden pagina
+    if (i < addresses.length - 1) doc.addPage();
+  });
+  doc.save("envelopes.pdf");
+};
+body {
+  font-family: Arial, sans-serif;
+  padding: 20px;
+}
+input, select, button {
+  margin: 5px;
+  padding: 5px;
+}
+{
+  "name": "envelope-tool",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "13.5.2",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "jspdf": "^2.5.1",
+    "@supabase/supabase-js": "^2.8.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.0",
+    "@types/node": "^20.5.0",
+    "typescript": "^5.2.2"
+  }
+}
